@@ -520,6 +520,27 @@ func TestHandlerAllKeysExhausted(t *testing.T) {
 	assert.Contains(t, errResp.Error.Message, "rate limit")
 }
 
+// TestHandlerKeyRPMLimitAcrossRequests tests that a key's rpm_limit holds
+// across sequential requests, not only before the first response.
+func TestHandlerKeyRPMLimitAcrossRequests(t *testing.T) {
+	t.Parallel()
+
+	backend := proxy.NewJSONBackend(t, `{"id":"test","type":"message"}`)
+
+	pool := newKeyPool(t, []keypool.KeyConfig{
+		{APIKey: testKey, RPMLimit: 1, ITPMLimit: 0, OTPMLimit: 0, Priority: 0, Weight: 0},
+	})
+
+	provider := proxy.NewTestProvider(backend.URL)
+	handler := newHandlerWithPool(t, provider, pool)
+
+	first := serveMessages(t, handler)
+	assert.Equal(t, http.StatusOK, first.Code)
+
+	second := serveMessages(t, handler)
+	assert.Equal(t, http.StatusTooManyRequests, second.Code)
+}
+
 // TestHandler_KeyPoolUpdate tests that handler updates key state from response headers.
 func TestHandlerKeyPoolUpdate(t *testing.T) {
 	t.Parallel()

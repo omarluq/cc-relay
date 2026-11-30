@@ -88,7 +88,9 @@ func (l *TokenBucketLimiter) Wait(ctx context.Context) error {
 // SetLimit updates the rate limits dynamically.
 // This is used to learn actual limits from provider response headers.
 //
-// The method is thread-safe and creates new limiters with updated rates.
+// The method is thread-safe. When a limit changes it creates new limiters
+// with the updated rates; when both limits are unchanged it does nothing, so
+// usage already counted against the current limits is kept.
 // Zero or negative values are treated as unlimited.
 func (l *TokenBucketLimiter) SetLimit(rpm, tpm int) {
 	const unlimitedRate = 1_000_000
@@ -103,6 +105,12 @@ func (l *TokenBucketLimiter) SetLimit(rpm, tpm int) {
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
+
+	// KeyPool calls this after every response, usually with the same limits.
+	// Recreating the limiters would refill both buckets.
+	if rpm == l.rpmLimit && tpm == l.tpmLimit {
+		return
+	}
 
 	// Create new limiters with updated rates
 	l.requestLimiter = rate.NewLimiter(rate.Limit(float64(rpm)/60.0), rpm)
