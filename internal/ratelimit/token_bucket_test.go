@@ -231,6 +231,39 @@ func TestSetLimitUpdates(t *testing.T) {
 	})
 }
 
+func TestSetLimitSameLimitsKeepsUsage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		rpm  int
+		tpm  int
+	}{
+		{name: "explicit limits", rpm: 1, tpm: 1000},
+		{name: "unlimited tpm", rpm: 1, tpm: 0},
+	}
+
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			limiter := ratelimit.NewTokenBucketLimiter(testCase.rpm, testCase.tpm)
+			ctx := context.Background()
+
+			if !limiter.Allow(ctx) {
+				t.Fatal("first Allow() failed")
+			}
+
+			// The proxy calls SetLimit after every response, usually with
+			// unchanged limits. That must not refill the bucket.
+			limiter.SetLimit(testCase.rpm, testCase.tpm)
+
+			if limiter.Allow(ctx) {
+				t.Error("Allow() succeeded after SetLimit with unchanged limits")
+			}
+		})
+	}
+}
+
 func TestSetLimitThreadSafety(t *testing.T) {
 	t.Parallel()
 
