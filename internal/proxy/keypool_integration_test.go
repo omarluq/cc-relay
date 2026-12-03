@@ -222,10 +222,7 @@ func TestKeyPoolIntegration429WhenAllExhausted(t *testing.T) {
 	t.Parallel()
 
 	// Create mock backend
-	requestCount := 0
-	backend := newMessagesBackend(t, func(w http.ResponseWriter, r *http.Request) {
-		requestCount++
-	})
+	backend := newMessagesBackend(t, nil)
 	defer backend.Close()
 
 	// Create KeyPool with single key with RPM=1 (burst=1, so only 1 immediate request allowed)
@@ -264,9 +261,7 @@ func TestKeyPoolIntegration429WhenAllExhausted(t *testing.T) {
 	rec2 := sendMessagesRequest(t, handler)
 
 	if rec2.Code != http.StatusTooManyRequests {
-		t.Logf("Note: Token bucket with burst=limit allows %d immediate requests", requestCount)
-		t.Logf("Second request got status %d instead of 429", rec2.Code)
-		t.Skip("Token bucket burst behavior makes this test flaky - skipping")
+		t.Fatalf("Second request should be rate limited, got status %d", rec2.Code)
 	}
 
 	// Verify Retry-After header is present
