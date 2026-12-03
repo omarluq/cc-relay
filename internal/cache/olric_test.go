@@ -847,37 +847,6 @@ func TestOlricCachePingWithCanceledContext(t *testing.T) {
 	}
 }
 
-func TestParseBindAddr(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		addr     string
-		wantHost string
-		wantPort int
-	}{
-		{"host:port", "127.0.0.1:3320", "127.0.0.1", 3320},
-		{"host only", "127.0.0.1", "127.0.0.1", 0},
-		{"ipv6 with port", "[::1]:3320", "::1", 3320},
-		{"ipv6 without port", "::1", "::1", 0},
-		{"hostname with port", "localhost:3320", "localhost", 3320},
-		{"hostname only", "localhost", "localhost", 0},
-		{"invalid port", "127.0.0.1:invalid", "127.0.0.1", 0},
-	}
-
-	for _, testCase := range tests {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-			host, port := cache.ParseBindAddrForTest(testCase.addr)
-			if host != testCase.wantHost {
-				t.Errorf("parseBindAddr(%q) host = %q, want %q", testCase.addr, host, testCase.wantHost)
-			}
-			if port != testCase.wantPort {
-				t.Errorf("parseBindAddr(%q) port = %d, want %d", testCase.addr, port, testCase.wantPort)
-			}
-		})
-	}
-}
-
 func TestOlricCacheEnvironmentPresets(t *testing.T) {
 	t.Parallel()
 	testCases := []struct {

@@ -12,47 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"golang.org/x/oauth2"
-
 	"github.com/omarluq/cc-relay/internal/providers"
 )
-
-// mockCredentialsProvider implements BedrockCredentialsProvider for testing.
-type mockCredentialsProvider struct {
-	creds aws.Credentials
-}
-
-func (m *mockCredentialsProvider) Retrieve(_ context.Context) (aws.Credentials, error) {
-	return m.creds, nil
-}
-
-func newMockCredentialsProvider(accessKey, secretKey string) *mockCredentialsProvider {
-	return &mockCredentialsProvider{
-		creds: aws.Credentials{
-			AccessKeyID:     accessKey,
-			SecretAccessKey: secretKey,
-		},
-	}
-}
-
-// mockTokenSource provides a controllable token source for Vertex AI testing.
-type mockTokenSource struct {
-	token *oauth2.Token
-}
-
-func (m *mockTokenSource) Token() (*oauth2.Token, error) {
-	return m.token, nil
-}
-
-func newMockTokenSource(accessToken string) *mockTokenSource {
-	return &mockTokenSource{
-		token: &oauth2.Token{
-			AccessToken: accessToken,
-			TokenType:   "Bearer",
-		},
-	}
-}
 
 // Integration tests for provider routing with mock backends.
 // Run with: go test -v -tags=integration ./internal/providers/...

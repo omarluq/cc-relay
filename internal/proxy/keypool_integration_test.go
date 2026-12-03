@@ -46,7 +46,9 @@ func newMessagesBackend(t *testing.T, handler func(http.ResponseWriter, *http.Re
 	}))
 }
 
-func newHandlerWithPool(t *testing.T, backendURL string, pool *keypool.KeyPool) http.Handler {
+// newLiveRoutesWithPool builds the full live route stack around pool, unlike
+// newHandlerWithPool in handler_test.go, which returns a bare proxy.Handler.
+func newLiveRoutesWithPool(t *testing.T, backendURL string, pool *keypool.KeyPool) http.Handler {
 	t.Helper()
 
 	provider := providers.NewAnthropicProvider("test", backendURL, nil, nil)
@@ -118,7 +120,7 @@ func TestKeyPoolIntegrationDistributesRequests(t *testing.T) {
 		t.Fatalf("Failed to create key pool: %v", err)
 	}
 
-	handler := newHandlerWithPool(t, backend.URL, pool)
+	handler := newLiveRoutesWithPool(t, backend.URL, pool)
 
 	// Send multiple requests
 	for i := 0; i < 4; i++ {
@@ -192,7 +194,7 @@ func TestKeyPoolIntegrationFallbackWhenExhausted(t *testing.T) {
 		t.Fatalf("Failed to create key pool: %v", err)
 	}
 
-	handler := newHandlerWithPool(t, backend.URL, pool)
+	handler := newLiveRoutesWithPool(t, backend.URL, pool)
 
 	// Send 10 requests - with least_loaded, should use higher capacity key-2 more
 	for i := 0; i < 10; i++ {
@@ -246,7 +248,7 @@ func TestKeyPoolIntegration429WhenAllExhausted(t *testing.T) {
 		t.Fatalf("Failed to create key pool: %v", err)
 	}
 
-	handler := newHandlerWithPool(t, backend.URL, pool)
+	handler := newLiveRoutesWithPool(t, backend.URL, pool)
 
 	// First request should succeed (uses burst capacity)
 	rec1 := sendMessagesRequest(t, handler)
@@ -316,7 +318,7 @@ func TestKeyPoolIntegrationUpdateFromHeaders(t *testing.T) {
 	// Get initial stats
 	initialStats := pool.GetStats()
 
-	handler := newHandlerWithPool(t, backend.URL, pool)
+	handler := newLiveRoutesWithPool(t, backend.URL, pool)
 
 	// Send request
 	rec := sendMessagesRequest(t, handler)
