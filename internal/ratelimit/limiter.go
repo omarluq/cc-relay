@@ -17,7 +17,7 @@
 //	}
 //
 //	// Record actual token usage after response
-//	err := limiter.ConsumeTokens(ctx, 1234)
+//	limiter.RecordTokens(1234)
 package ratelimit
 
 import (
@@ -64,13 +64,15 @@ type Usage struct {
 //
 // Typical workflow:
 //  1. Call Allow() to check if request can proceed (non-blocking)
-//  2. If allowed, call Reserve() to reserve expected token count
-//  3. After response, call ConsumeTokens() with actual token usage
+//  2. If allowed, optionally call Reserve() to check the expected token count
+//  3. After response, call RecordTokens() (or the blocking ConsumeTokens())
+//     with actual token usage
 //  4. Limits can be updated dynamically via SetLimit() (for header learning)
 type RateLimiter interface {
 	// Allow checks if a request is allowed under the current rate limits.
 	// This is a non-blocking operation that returns immediately.
-	// Returns true if the request can proceed, false if rate limited.
+	// Returns true if the request can proceed, false if rate limited
+	// (no requests left, or recorded token usage has used up the TPM limit).
 	Allow(ctx context.Context) bool
 
 	// Wait blocks until a request is allowed or the context is canceled.
@@ -99,4 +101,10 @@ type RateLimiter interface {
 	// tokens: actual token count from response (input + output tokens)
 	// Returns ErrContextCancelled if the context is canceled while waiting.
 	ConsumeTokens(ctx context.Context, tokens int) error
+
+	// RecordTokens records actual token usage after a response without blocking.
+	// Usage beyond the remaining TPM capacity makes Allow return false until
+	// the bucket has refilled.
+	// tokens: actual token count from response (input + output tokens)
+	RecordTokens(tokens int)
 }

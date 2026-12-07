@@ -58,14 +58,19 @@ func NewTokenBucketLimiter(rpm, tpm int) *TokenBucketLimiter {
 	}
 }
 
-// Allow checks if a request is allowed under the current RPM limit.
+// Allow checks if a request is allowed under the current RPM and TPM limits.
 // This is a non-blocking operation.
 //
-// Note: This only checks the request limit, not the token limit.
-// Token consumption is handled separately via ConsumeTokens after the response.
+// Token usage is only known after the response, so the TPM check does not
+// reserve anything: it rejects the request while usage recorded via
+// RecordTokens or ConsumeTokens has used up the token bucket, and lets it
+// through again once the bucket has refilled.
 func (l *TokenBucketLimiter) Allow(_ context.Context) bool {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
+	if l.tokenLimiter.Tokens() < 1 {
+		return false
+	}
 	return l.requestLimiter.Allow()
 }
 
@@ -187,4 +192,22 @@ func (l *TokenBucketLimiter) ConsumeTokens(ctx context.Context, tokens int) erro
 		return err
 	}
 	return nil
+}
+
+// RecordTokens records token usage from a completed response without blocking.
+//
+// Usage beyond the remaining capacity puts the bucket into debt, and Allow
+// rejects requests until it has refilled. A single call counts at most one
+// minute's limit.
+// Non-positive values are ignored.
+func (l *TokenBucketLimiter) RecordTokens(tokens int) {
+	if tokens <= 0 {
+		return
+	}
+
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+
+	// ReserveN fails for more than the burst, so cap it at one minute's limit.
+	l.tokenLimiter.ReserveN(time.Now(), min(tokens, l.tpmLimit))
 }
