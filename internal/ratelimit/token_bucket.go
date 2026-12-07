@@ -2,6 +2,7 @@ package ratelimit
 
 import (
 	"context"
+	"math"
 	"sync"
 	"time"
 
@@ -94,8 +95,9 @@ func (l *TokenBucketLimiter) Wait(ctx context.Context) error {
 // This is used to learn actual limits from provider response headers.
 //
 // The method is thread-safe. When a limit changes it creates new limiters
-// with the updated rates; when both limits are unchanged it does nothing, so
-// usage already counted against the current limits is kept.
+// with the updated rates and carries over what was already used in the
+// current window, so a limit change does not refill the bucket; when both
+// limits are unchanged it does nothing.
 // Zero or negative values are treated as unlimited.
 func (l *TokenBucketLimiter) SetLimit(rpm, tpm int) {
 	const unlimitedRate = 1_000_000
@@ -117,11 +119,22 @@ func (l *TokenBucketLimiter) SetLimit(rpm, tpm int) {
 		return
 	}
 
-	// Create new limiters with updated rates
-	l.requestLimiter = rate.NewLimiter(rate.Limit(float64(rpm)/60.0), rpm)
-	l.tokenLimiter = rate.NewLimiter(rate.Limit(float64(tpm)/60.0), tpm)
+	now := time.Now()
+	l.requestLimiter = resizeLimiter(l.requestLimiter, l.rpmLimit, rpm, now)
+	l.tokenLimiter = resizeLimiter(l.tokenLimiter, l.tpmLimit, tpm, now)
 	l.rpmLimit = rpm
 	l.tpmLimit = tpm
+}
+
+// resizeLimiter returns a limiter for newLimit per minute that starts with
+// the usage already counted against the old limiter.
+func resizeLimiter(old *rate.Limiter, oldLimit, newLimit int, now time.Time) *rate.Limiter {
+	limiter := rate.NewLimiter(rate.Limit(float64(newLimit)/60.0), newLimit)
+	used := int(math.Ceil(float64(oldLimit) - old.TokensAt(now)))
+	if used > 0 {
+		limiter.ReserveN(now, min(used, newLimit))
+	}
+	return limiter
 }
 
 // GetUsage returns the current usage statistics.
