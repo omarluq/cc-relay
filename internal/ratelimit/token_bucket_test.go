@@ -694,3 +694,32 @@ func TestRecordTokens(t *testing.T) {
 		}
 	})
 }
+
+func TestSetLimitChangedLimitsKeepUsage(t *testing.T) {
+	t.Parallel()
+	limiter := ratelimit.NewTokenBucketLimiter(10, 1000)
+	ctx := context.Background()
+
+	for range 4 {
+		if !limiter.Allow(ctx) {
+			t.Fatal("Allow() failed before the RPM limit was reached")
+		}
+	}
+	limiter.RecordTokens(900)
+
+	limiter.SetLimit(20, 2000)
+
+	usage := limiter.GetUsage()
+	if usage.RequestsUsed != 4 {
+		t.Errorf("RequestsUsed = %d, want 4", usage.RequestsUsed)
+	}
+	if usage.TokensUsed != 900 {
+		t.Errorf("TokensUsed = %d, want 900", usage.TokensUsed)
+	}
+
+	// Lowering the limit below what was used keeps the key blocked.
+	limiter.SetLimit(20, 500)
+	if limiter.Allow(ctx) {
+		t.Error("Allow() succeeded after lowering TPM below the tokens already used")
+	}
+}
