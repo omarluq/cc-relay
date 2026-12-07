@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httputil"
 	"strconv"
@@ -275,6 +276,8 @@ func (h *Handler) updateKeyPoolFromResponse(resp *http.Response, pool *keypool.K
 		logger.Debug().Err(err).Msg("failed to update key from headers")
 	}
 
+	recordResponseUsage(resp, pool, keyID)
+
 	// Handle 429 from backend
 	if resp.StatusCode == http.StatusTooManyRequests {
 		retryAfter := parseRetryAfter(resp.Header)
@@ -284,6 +287,33 @@ func (h *Handler) updateKeyPoolFromResponse(resp *http.Response, pool *keypool.K
 			Dur("cooldown", retryAfter).
 			Msg("key hit rate limit, marking cooldown")
 	}
+}
+
+// recordResponseUsage wraps a successful response body so the tokens it reports
+// are counted against the key's TPM limit once the body has been read.
+func recordResponseUsage(resp *http.Response, pool *keypool.KeyPool, keyID string) {
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices || resp.Body == nil {
+		return
+	}
+	// The outbound Accept-Encoding is dropped for pooled keys, so the transport
+	// decodes the body; anything still encoded can't be parsed.
+	if enc := resp.Header.Get("Content-Encoding"); enc != "" && enc != "identity" {
+		return
+	}
+
+	stream := false
+	if mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err == nil {
+		stream = mediaType == providers.ContentTypeSSE
+	}
+
+	logger := zerolog.Ctx(resp.Request.Context())
+	resp.Body = newUsageRecordingBody(resp.Body, stream, func(tokens int) {
+		if err := pool.RecordUsage(keyID, tokens); err != nil {
+			logger.Debug().Err(err).Msg("failed to record token usage")
+			return
+		}
+		logger.Debug().Str("key_id", keyID).Int("tokens", tokens).Msg("recorded token usage")
+	})
 }
 
 // reportOutcome records success or failure to the circuit breaker.

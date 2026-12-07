@@ -227,6 +227,20 @@ func (p *KeyPool) UpdateKeyFromHeaders(keyID string, headers http.Header) error 
 	return nil
 }
 
+// RecordUsage records the tokens a response used against the key's TPM limit.
+// Returns ErrKeyNotFound if the key ID is not in the pool.
+func (p *KeyPool) RecordUsage(keyID string, tokens int) error {
+	p.mu.RLock()
+	limiter, ok := p.limiters[keyID]
+	p.mu.RUnlock()
+	if !ok {
+		return ErrKeyNotFound
+	}
+
+	limiter.RecordTokens(tokens)
+	return nil
+}
+
 // MarkKeyExhausted marks a key as unavailable until the cooldown expires.
 // Used when a 429 response includes a retry-after header.
 func (p *KeyPool) MarkKeyExhausted(keyID string, retryAfter time.Duration) {

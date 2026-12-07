@@ -231,12 +231,23 @@ func (pp *ProviderProxy) setAuth(proxyReq *httputil.ProxyRequest) {
 			}
 		}
 		// If no key available, let backend return 401 (transparent error)
+		dropAcceptEncodingForPooledKey(proxyReq)
 
 		// Forward anthropic-* headers
 		forwardHeaders := pp.Provider.ForwardHeaders(proxyReq.In.Header)
 		lo.ForEach(lo.Entries(forwardHeaders), func(entry lo.Entry[string, []string], _ int) {
 			proxyReq.Out.Header[entry.Key] = entry.Value
 		})
+	}
+}
+
+// dropAcceptEncodingForPooledKey removes the client's Accept-Encoding when the
+// request uses a pooled key. The response usage is needed for TPM accounting;
+// without a client Accept-Encoding the transport negotiates gzip itself and
+// hands the proxy a decoded body.
+func dropAcceptEncodingForPooledKey(proxyReq *httputil.ProxyRequest) {
+	if keyID, ok := proxyReq.In.Context().Value(keyIDContextKey).(string); ok && keyID != "" {
+		proxyReq.Out.Header.Del("Accept-Encoding")
 	}
 }
 
