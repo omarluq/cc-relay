@@ -221,6 +221,9 @@ func (pp *ProviderProxy) setAuth(proxyReq *httputil.ProxyRequest) {
 			selectedKey = pp.APIKey // Fallback to single-key mode
 		}
 
+		// Before Authenticate: SigV4 signs Accept-Encoding when present.
+		dropAcceptEncodingForPooledKey(proxyReq)
+
 		// Only authenticate if we have a key to use
 		if selectedKey != "" {
 			if err := pp.Provider.Authenticate(proxyReq.Out, selectedKey); err != nil {
@@ -231,7 +234,6 @@ func (pp *ProviderProxy) setAuth(proxyReq *httputil.ProxyRequest) {
 			}
 		}
 		// If no key available, let backend return 401 (transparent error)
-		dropAcceptEncodingForPooledKey(proxyReq)
 
 		// Forward anthropic-* headers
 		forwardHeaders := pp.Provider.ForwardHeaders(proxyReq.In.Header)
