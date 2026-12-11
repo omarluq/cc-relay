@@ -221,6 +221,9 @@ func (pp *ProviderProxy) setAuth(proxyReq *httputil.ProxyRequest) {
 			selectedKey = pp.APIKey // Fallback to single-key mode
 		}
 
+		// Before Authenticate: SigV4 signs Accept-Encoding when present.
+		dropAcceptEncodingForPooledKey(proxyReq)
+
 		// Only authenticate if we have a key to use
 		if selectedKey != "" {
 			if err := pp.Provider.Authenticate(proxyReq.Out, selectedKey); err != nil {
@@ -237,6 +240,16 @@ func (pp *ProviderProxy) setAuth(proxyReq *httputil.ProxyRequest) {
 		lo.ForEach(lo.Entries(forwardHeaders), func(entry lo.Entry[string, []string], _ int) {
 			proxyReq.Out.Header[entry.Key] = entry.Value
 		})
+	}
+}
+
+// dropAcceptEncodingForPooledKey removes the client's Accept-Encoding when the
+// request uses a pooled key. The response usage is needed for TPM accounting;
+// without a client Accept-Encoding the transport negotiates gzip itself and
+// hands the proxy a decoded body.
+func dropAcceptEncodingForPooledKey(proxyReq *httputil.ProxyRequest) {
+	if keyID, ok := proxyReq.In.Context().Value(keyIDContextKey).(string); ok && keyID != "" {
+		proxyReq.Out.Header.Del("Accept-Encoding")
 	}
 }
 

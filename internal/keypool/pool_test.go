@@ -331,6 +331,37 @@ func TestUpdateKeyFromHeaders(t *testing.T) {
 	})
 }
 
+func TestRecordUsage(t *testing.T) {
+	t.Parallel()
+
+	t.Run("exhausts the key once its TPM limit is used", func(t *testing.T) {
+		t.Parallel()
+		pool, err := keypool.NewKeyPool("test-provider", keypool.PoolConfig{
+			Strategy: strategyLeastLoaded,
+			Keys: []keypool.KeyConfig{
+				{APIKey: "sk-tpm", RPMLimit: 100, ITPMLimit: 500, OTPMLimit: 500, Priority: 1, Weight: 1},
+			},
+		})
+		require.NoError(t, err)
+		ctx := context.Background()
+
+		keyID, _, err := pool.GetKey(ctx)
+		require.NoError(t, err)
+		require.NoError(t, pool.RecordUsage(keyID, 1000))
+
+		_, _, err = pool.GetKey(ctx)
+		assert.ErrorIs(t, err, keypool.ErrAllKeysExhausted)
+	})
+
+	t.Run("unknown key", func(t *testing.T) {
+		t.Parallel()
+		pool := newTestPool(1, strategyLeastLoaded)
+
+		err := pool.RecordUsage("missing", 100)
+		assert.ErrorIs(t, err, keypool.ErrKeyNotFound)
+	})
+}
+
 func TestMarkKeyExhausted(t *testing.T) {
 	t.Parallel()
 	t.Run("sets cooldown period", func(t *testing.T) {
