@@ -651,26 +651,6 @@ func TestRecordTokens(t *testing.T) {
 		}
 	})
 
-	t.Run("caps usage larger than the limit and does not block", func(t *testing.T) {
-		t.Parallel()
-		limiter := ratelimit.NewTokenBucketLimiter(100, 60) // 1 token per second
-
-		done := make(chan struct{})
-		go func() {
-			limiter.RecordTokens(10_000)
-			close(done)
-		}()
-		select {
-		case <-done:
-		case <-time.After(time.Second):
-			t.Fatal("RecordTokens() blocked")
-		}
-
-		if limiter.Allow(context.Background()) {
-			t.Error("Allow() succeeded right after recording more than the TPM limit")
-		}
-	})
-
 	t.Run("ignores non-positive values", func(t *testing.T) {
 		t.Parallel()
 		limiter := ratelimit.NewTokenBucketLimiter(100, 1000)
@@ -682,17 +662,51 @@ func TestRecordTokens(t *testing.T) {
 			t.Errorf("TokensUsed = %d, want 0", usage.TokensUsed)
 		}
 	})
+}
 
-	t.Run("unlimited TPM is not affected", func(t *testing.T) {
-		t.Parallel()
-		limiter := ratelimit.NewTokenBucketLimiter(100, 0)
+func TestRecordTokensLargerThanLimit(t *testing.T) {
+	t.Parallel()
+	limiter := ratelimit.NewTokenBucketLimiter(100, 60) // 1 token per second
 
-		limiter.RecordTokens(500_000)
+	done := make(chan struct{})
+	go func() {
+		limiter.RecordTokens(10_000)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("RecordTokens() blocked")
+	}
 
-		if !limiter.Allow(context.Background()) {
-			t.Error("Allow() failed with unlimited TPM")
-		}
-	})
+	if limiter.Allow(context.Background()) {
+		t.Error("Allow() succeeded right after recording more than the TPM limit")
+	}
+
+	// All 10,000 tokens are owed: raising the limit to 600 still leaves
+	// the key blocked.
+	limiter.SetLimit(100, 600)
+	if limiter.Allow(context.Background()) {
+		t.Error("Allow() succeeded although the recorded usage exceeds the new limit")
+	}
+}
+
+func TestRecordTokensUnlimitedTPM(t *testing.T) {
+	t.Parallel()
+	limiter := ratelimit.NewTokenBucketLimiter(100, 0)
+
+	limiter.RecordTokens(600_000)
+	limiter.RecordTokens(600_000)
+
+	if !limiter.Allow(context.Background()) {
+		t.Error("Allow() failed with unlimited TPM")
+	}
+
+	limiter.SetLimit(100, 0)
+	limiter.RecordTokens(2_000_000)
+	if !limiter.Allow(context.Background()) {
+		t.Error("Allow() failed with unlimited TPM after SetLimit")
+	}
 }
 
 func TestSetLimitChangedLimitsKeepUsage(t *testing.T) {
@@ -721,5 +735,21 @@ func TestSetLimitChangedLimitsKeepUsage(t *testing.T) {
 	limiter.SetLimit(20, 500)
 	if limiter.Allow(ctx) {
 		t.Error("Allow() succeeded after lowering TPM below the tokens already used")
+	}
+}
+
+func TestSetLimitRequestLimitChangeKeepsTokenDebt(t *testing.T) {
+	t.Parallel()
+	limiter := ratelimit.NewTokenBucketLimiter(10, 60) // 1 token per second
+
+	limiter.RecordTokens(180) // 120 tokens of debt
+
+	// Only the RPM limit changes: the token bucket keeps its debt.
+	limiter.SetLimit(20, 60)
+	// Raising the TPM limit carries all 180 used tokens over.
+	limiter.SetLimit(20, 240)
+
+	if usage := limiter.GetUsage(); usage.TokensUsed < 175 || usage.TokensUsed > 180 {
+		t.Errorf("TokensUsed = %d, want 180", usage.TokensUsed)
 	}
 }

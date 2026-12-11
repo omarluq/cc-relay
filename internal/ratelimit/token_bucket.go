@@ -26,6 +26,7 @@ type TokenBucketLimiter struct {
 	rpmLimit       int
 	tpmLimit       int
 	mu             sync.RWMutex // Protects limit fields and limiter updates
+	tpmUnlimited   bool         // TPM configured as unlimited: usage is not enforced
 }
 
 // NewTokenBucketLimiter creates a new token bucket rate limiter.
@@ -46,7 +47,8 @@ func NewTokenBucketLimiter(rpm, tpm int) *TokenBucketLimiter {
 	if rpm <= 0 {
 		rpm = unlimitedRate
 	}
-	if tpm <= 0 {
+	tpmUnlimited := tpm <= 0
+	if tpmUnlimited {
 		tpm = unlimitedRate
 	}
 
@@ -56,6 +58,7 @@ func NewTokenBucketLimiter(rpm, tpm int) *TokenBucketLimiter {
 		rpmLimit:       rpm,
 		tpmLimit:       tpm,
 		mu:             sync.RWMutex{},
+		tpmUnlimited:   tpmUnlimited,
 	}
 }
 
@@ -65,11 +68,11 @@ func NewTokenBucketLimiter(rpm, tpm int) *TokenBucketLimiter {
 // Token usage is only known after the response, so the TPM check does not
 // reserve anything: it rejects the request while usage recorded via
 // RecordTokens or ConsumeTokens has used up the token bucket, and lets it
-// through again once the bucket has refilled.
+// through again once the bucket has refilled. An unlimited TPM is not checked.
 func (l *TokenBucketLimiter) Allow(_ context.Context) bool {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	if l.tokenLimiter.Tokens() < 1 {
+	if !l.tpmUnlimited && l.tokenLimiter.Tokens() < 1 {
 		return false
 	}
 	return l.requestLimiter.Allow()
@@ -94,10 +97,10 @@ func (l *TokenBucketLimiter) Wait(ctx context.Context) error {
 // SetLimit updates the rate limits dynamically.
 // This is used to learn actual limits from provider response headers.
 //
-// The method is thread-safe. When a limit changes it creates new limiters
-// with the updated rates and carries over what was already used in the
-// current window, so a limit change does not refill the bucket; when both
-// limits are unchanged it does nothing.
+// The method is thread-safe. When a limit changes it creates a new limiter
+// for it with the updated rate and carries over what was already used
+// (including token usage beyond the limit), so a limit change does not
+// refill the bucket. Limiters whose limit is unchanged are kept as they are.
 // Zero or negative values are treated as unlimited.
 func (l *TokenBucketLimiter) SetLimit(rpm, tpm int) {
 	const unlimitedRate = 1_000_000
@@ -106,7 +109,8 @@ func (l *TokenBucketLimiter) SetLimit(rpm, tpm int) {
 	if rpm <= 0 {
 		rpm = unlimitedRate
 	}
-	if tpm <= 0 {
+	tpmUnlimited := tpm <= 0
+	if tpmUnlimited {
 		tpm = unlimitedRate
 	}
 
@@ -114,27 +118,36 @@ func (l *TokenBucketLimiter) SetLimit(rpm, tpm int) {
 	defer l.mu.Unlock()
 
 	// KeyPool calls this after every response, usually with the same limits.
-	// Recreating the limiters would refill both buckets.
-	if rpm == l.rpmLimit && tpm == l.tpmLimit {
-		return
-	}
-
+	// Recreating a limiter would refill its bucket.
 	now := time.Now()
-	l.requestLimiter = resizeLimiter(l.requestLimiter, l.rpmLimit, rpm, now)
-	l.tokenLimiter = resizeLimiter(l.tokenLimiter, l.tpmLimit, tpm, now)
-	l.rpmLimit = rpm
-	l.tpmLimit = tpm
+	if rpm != l.rpmLimit {
+		l.requestLimiter = resizeLimiter(l.requestLimiter, l.rpmLimit, rpm, now)
+		l.rpmLimit = rpm
+	}
+	if tpm != l.tpmLimit || tpmUnlimited != l.tpmUnlimited {
+		l.tokenLimiter = resizeLimiter(l.tokenLimiter, l.tpmLimit, tpm, now)
+		l.tpmLimit = tpm
+		l.tpmUnlimited = tpmUnlimited
+	}
 }
 
 // resizeLimiter returns a limiter for newLimit per minute that starts with
 // the usage already counted against the old limiter.
 func resizeLimiter(old *rate.Limiter, oldLimit, newLimit int, now time.Time) *rate.Limiter {
 	limiter := rate.NewLimiter(rate.Limit(float64(newLimit)/60.0), newLimit)
-	used := int(math.Ceil(float64(oldLimit) - old.TokensAt(now)))
-	if used > 0 {
-		limiter.ReserveN(now, min(used, newLimit))
-	}
+	reserveDebt(limiter, int(math.Ceil(float64(oldLimit)-old.TokensAt(now))), newLimit, now)
 	return limiter
+}
+
+// reserveDebt takes n tokens from the limiter without waiting, letting the
+// bucket go as far into debt as needed. ReserveN fails for more than the
+// burst, so larger amounts are reserved in burst-sized parts.
+func reserveDebt(limiter *rate.Limiter, n, burst int, now time.Time) {
+	for n > 0 {
+		part := min(n, burst)
+		limiter.ReserveN(now, part)
+		n -= part
+	}
 }
 
 // GetUsage returns the current usage statistics.
@@ -210,9 +223,9 @@ func (l *TokenBucketLimiter) ConsumeTokens(ctx context.Context, tokens int) erro
 // RecordTokens records token usage from a completed response without blocking.
 //
 // Usage beyond the remaining capacity puts the bucket into debt, and Allow
-// rejects requests until it has refilled. A single call counts at most one
-// minute's limit.
-// Non-positive values are ignored.
+// rejects requests until it has refilled, even when a single response used
+// more than a minute's limit.
+// Non-positive values and an unlimited TPM are ignored.
 func (l *TokenBucketLimiter) RecordTokens(tokens int) {
 	if tokens <= 0 {
 		return
@@ -221,6 +234,8 @@ func (l *TokenBucketLimiter) RecordTokens(tokens int) {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 
-	// ReserveN fails for more than the burst, so cap it at one minute's limit.
-	l.tokenLimiter.ReserveN(time.Now(), min(tokens, l.tpmLimit))
+	if l.tpmUnlimited {
+		return
+	}
+	reserveDebt(l.tokenLimiter, tokens, l.tpmLimit, time.Now())
 }
