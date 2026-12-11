@@ -59,9 +59,10 @@ func TestHandlerEnforcesTPMLimit(t *testing.T) {
 			t.Parallel()
 			backend := newUsageBackend(t, testCase.contentType, testCase.body)
 
-			// 1000 TPM; every response uses 1000 tokens.
+			// 60 TPM (one token per second); every response uses 1000 tokens,
+			// so the key stays blocked for minutes after the first response.
 			pool := newKeyPool(t, []keypool.KeyConfig{
-				{APIKey: poolKey1, RPMLimit: 1000, ITPMLimit: 500, OTPMLimit: 500, Priority: 0, Weight: 0},
+				{APIKey: poolKey1, RPMLimit: 1000, ITPMLimit: 30, OTPMLimit: 30, Priority: 0, Weight: 0},
 			})
 			handler := newHandlerWithPool(t, proxy.NewTestProvider(backend.URL), pool)
 
