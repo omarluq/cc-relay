@@ -24,7 +24,7 @@ jobs:
           cache: true
 
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10.0.0
 
       - name: Test
         run: go test -v -race -coverprofile=coverage.txt ./...
