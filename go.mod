@@ -21,8 +21,8 @@ require (
 	github.com/sony/gobreaker/v2 v2.4.0
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
-	github.com/tidwall/gjson v1.22.2
-	github.com/tidwall/sjson v1.2.12
+	github.com/tidwall/gjson v1.22.3
+	github.com/tidwall/sjson v1.2.14
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/time v0.16.0
 	gopkg.in/yaml.v3 v3.0.1
@@ -87,7 +87,7 @@ require (
 	github.com/spf13/pflag v1.1.0 // indirect
 	github.com/tidwall/btree v1.8.2 // indirect
 	github.com/tidwall/match v1.2.3 // indirect
-	github.com/tidwall/pretty v1.3.2 // indirect
+	github.com/tidwall/pretty v1.4.0 // indirect
 	github.com/tidwall/redcon v1.6.4 // indirect
 	github.com/vmihailenco/msgpack/v5 v5.4.1 // indirect
 	github.com/vmihailenco/tagparser/v2 v2.0.0 // indirect
